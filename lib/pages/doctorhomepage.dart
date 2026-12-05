@@ -1,81 +1,81 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
-import 'package:geoflutterfire_plus/geoflutterfire_plus.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:digidoc/functions/api_service.dart';
 import 'package:digidoc/config.dart';
 import 'package:digidoc/firebase/auth.dart';
-import 'package:digidoc/pages/starterpage.dart';
+import 'package:digidoc/functions/api_service.dart';
 import 'package:digidoc/pages/bookinglistpage.dart';
+import 'package:digidoc/pages/privacy_consent_page.dart';
+import 'package:digidoc/pages/starterpage.dart';
+import 'package:digidoc/theme/app_theme.dart';
+import 'package:digidoc/widgets/glass_components.dart';
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 class DoctorHome extends StatefulWidget {
   final String spec;
   const DoctorHome({super.key, required this.spec});
+
   @override
-  State<DoctorHome> createState() => _DoctorHome();
+  State<DoctorHome> createState() => _DoctorHomeState();
 }
 
-class _DoctorHome extends State<DoctorHome> {
-  static const Color primaryTeal = Color(0xFF00BFA5);
-  static const Color darkTeal    = Color(0xFF00897B);
-  static const Color lightTeal   = Color(0xFFE0F2F1);
-  static const Color textDark    = Color(0xFF1A1A2E);
-
+class _DoctorHomeState extends State<DoctorHome> {
   bool _isLocating = false;
   bool _isLocated = false;
-  String? userName = '';
+  String _userName = 'Doctor';
   Position? _currentPosition;
-  final TextEditingController _scheduleController = TextEditingController(text: "Mon-Fri 9:00 AM - 5:00 PM");
+  final TextEditingController _scheduleController = TextEditingController(text: 'Mon-Fri 9:00 AM - 5:00 PM');
+  final TextEditingController _feeController = TextEditingController(text: '500');
 
   @override
   void initState() {
     super.initState();
-    userName = FirebaseAuth.instance.currentUser?.displayName ?? AppConfig.mockName ?? 'Doctor';
-  }
-
-  Future<void> _signOut() async {
-    try {
-      await AuthService.signOut();
-      if (mounted) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const StarterPage()),
-          (_) => false,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Sign-out failed: $e')));
-      }
-    }
+    _userName = AppConfig.mockName ?? AppConfig.mockEmail?.split('@').first ?? 'Doctor';
   }
 
   @override
   void dispose() {
     _scheduleController.dispose();
+    _feeController.dispose();
     super.dispose();
   }
 
+  Future<void> _signOut() async {
+    await AuthService.signOut();
+    if (mounted) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const StarterPage()),
+        (_) => false,
+      );
+    }
+  }
+
   Future<bool> _handleLocationPermission() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Location services are disabled.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Location services are disabled.')),
+        );
+      }
       return false;
     }
-    LocationPermission permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Location permissions are denied')));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Location permissions are denied.')),
+          );
+        }
         return false;
       }
     }
     if (permission == LocationPermission.deniedForever) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Location permissions permanently denied')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Location permissions permanently denied.')),
+        );
+      }
       return false;
     }
     return true;
@@ -84,353 +84,225 @@ class _DoctorHome extends State<DoctorHome> {
   Future<void> _locateMe() async {
     setState(() => _isLocating = true);
     try {
-      if (!await _handleLocationPermission()) {
-        setState(() => _isLocating = false);
-        return;
-      }
-      _currentPosition = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high);
-
-      final GeoFirePoint location = GeoFirePoint(
-          _currentPosition!.latitude, _currentPosition!.longitude);
-
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? AppConfig.mockUid ?? 'mock_doctor_uid';
-
-      // Store in specialty collection for geo queries (safe-wrapped in try-catch)
-      try {
-        await FirebaseFirestore.instance
-            .collection(widget.spec)
-            .doc(uid)
-            .update({'position': location.data});
-
-        // Also store in doctors collection
-        await FirebaseFirestore.instance
-            .collection('doctors')
-            .doc(uid)
-            .set({
-          'position': location.data,
-          'specialty': widget.spec,
-          'name': userName,
-          'uid': uid,
-        }, SetOptions(merge: true));
-      } catch (firestoreError) {
-        debugPrint('[DoctorHome] Firestore location update failed (using backend fallback): $firestoreError');
+      double lat = 28.5355;
+      double lon = 77.3910;
+      if (await _handleLocationPermission()) {
+        _currentPosition = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+        lat = _currentPosition!.latitude;
+        lon = _currentPosition!.longitude;
       }
 
-      // Update location and availability schedule on PostgreSQL backend
-      await ApiService.updateDoctorProfile(
+      final ok = await ApiService.updateDoctorProfile(
         specialty: widget.spec,
-        latitude: _currentPosition!.latitude,
-        longitude: _currentPosition!.longitude,
+        latitude: lat,
+        longitude: lon,
         isAvailable: true,
         availabilitySchedule: _scheduleController.text.trim().isNotEmpty
             ? _scheduleController.text.trim()
-            : "Mon-Fri 9:00 AM - 5:00 PM",
+            : 'Mon-Fri 9:00 AM - 5:00 PM',
+        consultationFee: int.tryParse(_feeController.text.trim()) ?? 500,
       );
 
-      setState(() { _isLocated = true; _isLocating = false; });
-
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Location updated successfully! ✅'),
-              backgroundColor: Color(0xFF00BFA5)));
+      if (mounted) {
+        setState(() {
+          _isLocated = ok;
+          _isLocating = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(ok ? 'Clinic profile & location updated!' : 'Could not update profile on backend.'),
+            backgroundColor: ok ? AppColors.success : AppColors.danger,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
         setState(() => _isLocating = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+        );
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final firstName = _userName.split(' ').first;
+
     return Scaffold(
-      backgroundColor: lightTeal,
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 30),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Hero section
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 36),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [primaryTeal, darkTeal],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Dr. $firstName',
+                          style: const TextStyle(
+                            color: AppColors.ink,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        Text(
+                          widget.spec,
+                          style: const TextStyle(color: AppColors.inkMuted, fontSize: 13),
+                        ),
+                      ],
+                    ),
                   ),
-                  borderRadius: BorderRadius.only(
-                    bottomLeft: Radius.circular(40),
-                    bottomRight: Radius.circular(40),
+                  IconButton(
+                    icon: const Icon(Icons.verified_user_outlined, color: AppColors.ink),
+                    tooltip: 'Privacy & Audit',
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PrivacyConsentPage()),
+                    ),
                   ),
-                ),
+                  IconButton(
+                    icon: const Icon(Icons.logout_rounded, color: AppColors.ink),
+                    tooltip: 'Sign out',
+                    onPressed: _signOut,
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 18),
+
+              // Clinic Visibility Violet Card
+              AuroraMeshCard(
+                gradient: AppGradients.nextAppointmentViolet,
+                padding: const EdgeInsets.all(20),
+                borderRadius: 28,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text('DigiDoc — Doctor',
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700,
-                                  fontSize: 13, letterSpacing: 1.1)),
+                        const Text(
+                          'Clinic Discovery',
+                          style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.logout_rounded, color: Colors.white),
-                          tooltip: 'Sign out',
-                          onPressed: _signOut,
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            _isLocated ? 'ACTIVE' : 'READY',
+                            style: TextStyle(
+                              color: _isLocated ? AppColors.success : AppColors.ink,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    Text('Welcome,\nDr. ${userName?.split(' ').first ?? ''} 👨‍⚕️',
-                        style: const TextStyle(color: Colors.white, fontSize: 30,
-                            fontWeight: FontWeight.w800, height: 1.2)),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(12),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Publish your clinic coordinates, consultation fee, and hours to appear in patient specialist recommendations.',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12.5, height: 1.4),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FrostedGlassPill(
+                        onTap: _isLocating ? null : _locateMe,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        child: Center(
+                          child: _isLocating
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : Text(
+                                  _isLocated ? 'Clinic Location Updated' : 'Publish Clinic & Location',
+                                  style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w800, fontSize: 13.5),
+                                ),
+                        ),
                       ),
-                      child: Text('Specialty: ${widget.spec}',
-                          style: const TextStyle(color: Colors.white,
-                              fontSize: 13, fontWeight: FontWeight.w500)),
                     ),
                   ],
                 ),
               ),
 
-              Padding(
+              const SizedBox(height: 16),
+
+              // Manage Appointments Ice Blue Card
+              AuroraMeshCard(
+                gradient: AppGradients.iceBlueAura,
                 padding: const EdgeInsets.all(20),
-                child: Column(
+                borderRadius: 26,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const BookingListPage()),
+                ),
+                child: const Row(
                   children: [
-                    const SizedBox(height: 8),
-
-                    // Status card
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: [
-                          BoxShadow(color: Colors.black.withOpacity(0.06),
-                              blurRadius: 20, offset: const Offset(0, 6)),
-                        ],
-                      ),
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: Colors.white,
+                      child: Icon(Icons.calendar_month_rounded, color: AppColors.ink),
+                    ),
+                    SizedBox(width: 14),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: lightTeal,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: const Icon(Icons.location_on_rounded,
-                                    color: primaryTeal, size: 22),
-                              ),
-                              const SizedBox(width: 14),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Location Status',
-                                      style: TextStyle(color: textDark,
-                                          fontWeight: FontWeight.w700, fontSize: 16)),
-                                  Text(_isLocated ? 'Active & visible to patients'
-                                      : 'Not registered yet',
-                                      style: TextStyle(
-                                          color: _isLocated ? primaryTeal : Colors.grey[400],
-                                          fontSize: 12)),
-                                ],
-                              ),
-                              const Spacer(),
-                              Container(
-                                width: 12, height: 12,
-                                decoration: BoxDecoration(
-                                  color: _isLocated ? Colors.green : Colors.grey[300],
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 54,
-                            child: ElevatedButton.icon(
-                              onPressed: _isLocating ? null : _locateMe,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _isLocated ? Colors.green : primaryTeal,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16)),
-                                elevation: 0,
-                              ),
-                              icon: _isLocating
-                                  ? const SizedBox(width: 20, height: 20,
-                                  child: CircularProgressIndicator(
-                                      color: Colors.white, strokeWidth: 2))
-                                  : Icon(_isLocated
-                                  ? Icons.check_circle_rounded
-                                  : Icons.my_location_rounded),
-                              label: Text(
-                                  _isLocating ? 'Locating...'
-                                      : _isLocated ? 'Location Updated!'
-                                      : 'Register My Location',
-                                  style: const TextStyle(fontSize: 16,
-                                      fontWeight: FontWeight.w600)),
-                            ),
-                          ),
+                          Text('Manage Appointments',
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.ink)),
+                          SizedBox(height: 3),
+                          Text('Accept, decline, or review patient visits.',
+                              style: TextStyle(fontSize: 12, color: AppColors.inkSecondary)),
                         ],
                       ),
                     ),
+                    Icon(Icons.north_east_rounded, color: AppColors.ink),
+                  ],
+                ),
+              ),
 
-                    const SizedBox(height: 16),
+              const SizedBox(height: 16),
 
-                    // Appointments Card
-                    GestureDetector(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const BookingListPage()),
-                      ),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(color: Colors.black.withOpacity(0.06),
-                                blurRadius: 20, offset: const Offset(0, 6)),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Manage Appointments',
-                                      style: TextStyle(color: textDark,
-                                          fontWeight: FontWeight.w700, fontSize: 16)),
-                                  const SizedBox(height: 4),
-                                  Text('Accept, decline, or review patient consultations.',
-                                      style: TextStyle(color: Colors.grey[600], fontSize: 12)),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: lightTeal,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Icon(Icons.calendar_month_rounded,
-                                  color: primaryTeal, size: 22),
-                            ),
-                          ],
-                        ),
+              // Availability & Fee Blush Card
+              AuroraMeshCard(
+                gradient: AppGradients.blushRoseAura,
+                padding: const EdgeInsets.all(20),
+                borderRadius: 26,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Schedule & Session Fee',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.ink),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _scheduleController,
+                      decoration: InputDecoration(
+                        labelText: 'Availability Hours',
+                        fillColor: Colors.white.withValues(alpha: 0.85),
                       ),
                     ),
-
-                    const SizedBox(height: 16),
-
-                    // Availability schedule card
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: [
-                          BoxShadow(color: Colors.black.withOpacity(0.06),
-                              blurRadius: 20, offset: const Offset(0, 6)),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: lightTeal,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: const Icon(Icons.access_time_filled_rounded,
-                                    color: primaryTeal, size: 22),
-                              ),
-                              const SizedBox(width: 14),
-                              const Text('Availability Hours',
-                                  style: TextStyle(color: textDark,
-                                      fontWeight: FontWeight.w700, fontSize: 16)),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          TextField(
-                            controller: _scheduleController,
-                            decoration: InputDecoration(
-                              hintText: 'e.g. Mon-Fri 9:00 AM - 5:00 PM',
-                              border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  borderSide: BorderSide(color: Colors.grey[200]!)),
-                              enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  borderSide: BorderSide(color: Colors.grey[200]!)),
-                              focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  borderSide: const BorderSide(color: primaryTeal, width: 2)),
-                              filled: true,
-                              fillColor: const Color(0xFFF8FFFE),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Info card
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(color: Colors.black.withOpacity(0.05),
-                              blurRadius: 12, offset: const Offset(0, 4)),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.info_outline, color: primaryTeal, size: 18),
-                              SizedBox(width: 8),
-                              Text('How it works',
-                                  style: TextStyle(color: textDark,
-                                      fontWeight: FontWeight.w700, fontSize: 14)),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          _InfoRow(text: 'Tap "Register My Location" to become visible'),
-                          _InfoRow(text: 'Patients within 5km can find you'),
-                          _InfoRow(text: 'Update your location whenever you move'),
-                          _InfoRow(text: 'Patients see your name & distance'),
-                        ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _feeController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Consultation Fee (₹)',
+                        fillColor: Colors.white.withValues(alpha: 0.85),
                       ),
                     ),
                   ],
@@ -439,25 +311,6 @@ class _DoctorHome extends State<DoctorHome> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  final String text;
-  const _InfoRow({required this.text});
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          const Icon(Icons.check_circle_outline, color: Color(0xFF00BFA5), size: 14),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text,
-              style: TextStyle(color: Colors.grey[600], fontSize: 12))),
-        ],
       ),
     );
   }

@@ -5,7 +5,7 @@ class CurvePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     var paint = Paint();
-    paint.color = Color(0xff232c51);
+    paint.color = const Color(0xff232c51);
     paint.style = PaintingStyle.fill; // Change this to fill
 
     var path = Path();

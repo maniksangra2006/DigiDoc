@@ -1,113 +1,60 @@
 import os
-import time
-import requests
 import jwt
-from fastapi import Header, HTTPException, Depends
+from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
+
 from database import get_db
 import models
+from security import decode_access_token
 
-FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "digidoc-1202a")
-# Default to False but check environment
-VERIFY_FIREBASE_TOKEN = os.getenv("VERIFY_FIREBASE_TOKEN", "False").lower() in ("true", "1", "yes")
+ALLOW_DEV_TOKENS = os.getenv("ALLOW_DEV_TOKENS", "True").lower() in ("true", "1", "yes")
 
-_public_keys_cache = {"keys": None, "expires_at": 0}
-
-def get_google_public_keys():
-    current_time = time.time()
-    if _public_keys_cache["keys"] and current_time < _public_keys_cache["expires_at"]:
-        return _public_keys_cache["keys"]
-
-    url = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken-system@system.gserviceaccount.com"
-    try:
-        response = requests.get(url, timeout=10)
-        if response.status_code == 200:
-            cache_control = response.headers.get("Cache-Control", "")
-            max_age = 3600
-            for part in cache_control.split(","):
-                if "max-age" in part:
-                    try:
-                        max_age = int(part.split("=")[1])
-                    except Exception:
-                        pass
-            _public_keys_cache["keys"] = response.json()
-            _public_keys_cache["expires_at"] = current_time + max_age
-            return _public_keys_cache["keys"]
-        else:
-            raise HTTPException(status_code=500, detail="Failed to fetch Google public keys")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Google certificate fetch error: {str(e)}")
 
 def verify_token(authorization: str = Header(...)) -> dict:
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Invalid authorization header format. Must be Bearer <token>")
-    
-    token = authorization.split(" ")[1]
-    
-    if not VERIFY_FIREBASE_TOKEN:
-        # Dev Mode: Bypass real signature check to facilitate testing without Firebase Config
-        try:
-            if token.startswith("dev-token-"):
-                parts = token.split("-")
-                # e.g., dev-token-patient or dev-token-doctor-specialty or dev-token-doctor-Migraine-uid-email
-                role = parts[2] if len(parts) > 2 else "patient"
-                specialty = parts[3] if len(parts) > 3 else "Pneumonia"
-                uid = parts[4] if len(parts) > 4 else f"mock_{role}_uid"
-                email = f"{role}@example.com"
-                if len(parts) > 5:
-                    email = "-".join(parts[5:])
-                return {
-                    "uid": uid,
-                    "email": email,
-                    "name": f"Mock {role.capitalize()}",
-                    "picture": None,
-                    "role": role,
-                    "specialty": specialty
-                }
-            # Fallback to unverified JWT decode
-            payload = jwt.decode(token, options={"verify_signature": False})
-            return {
-                "uid": payload.get("user_id") or payload.get("sub"),
-                "email": payload.get("email"),
-                "name": payload.get("name"),
-                "picture": payload.get("picture"),
-                "role": payload.get("role", "patient"),
-                "specialty": payload.get("specialty")
-            }
-        except Exception as e:
-            raise HTTPException(status_code=401, detail=f"Dev-mode token decode failed: {str(e)}")
-
-    # Prod Mode: Full Firebase JWT Verification
-    try:
-        headers = jwt.get_unverified_header(token)
-        kid = headers.get("kid")
-        if not kid:
-            raise HTTPException(status_code=401, detail="Token missing key ID (kid)")
-        
-        public_keys = get_google_public_keys()
-        public_key_pem = public_keys.get(kid)
-        if not public_key_pem:
-            raise HTTPException(status_code=401, detail="Invalid token key ID (kid)")
-
-        payload = jwt.decode(
-            token,
-            public_key_pem,
-            algorithms=["RS256"],
-            audience=FIREBASE_PROJECT_ID,
-            issuer=f"https://securetoken.google.com/{FIREBASE_PROJECT_ID}"
+    """Verify a DigiDoc JWT Bearer token (or explicit dev token in test mode)."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authorization header format. Must be Bearer <token>",
         )
+
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
+
+    # 1. Verify signed HS256 JWT token issued by /api/auth/register or /api/auth/login
+    try:
+        payload = decode_access_token(token)
         return {
             "uid": payload.get("user_id") or payload.get("sub"),
             "email": payload.get("email"),
             "name": payload.get("name"),
-            "picture": payload.get("picture"),
+            "role": payload.get("role", "patient"),
+            "specialty": payload.get("specialty"),
         }
     except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token has expired")
-    except jwt.InvalidTokenError as e:
-        raise HTTPException(status_code=401, detail=f"Invalid token: {str(e)}")
-    except Exception as e:
-        raise HTTPException(status_code=401, detail=f"Authentication failed: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired. Please sign in again.")
+    except jwt.InvalidTokenError:
+        pass
+
+    # 2. Optional dev-mode token fallback for automated tests / offline dev
+    if ALLOW_DEV_TOKENS and token.startswith("dev-token-"):
+        parts = token.split("-")
+        role = parts[2] if len(parts) > 2 else "patient"
+        specialty = parts[3] if len(parts) > 3 else "General Medicine"
+        uid = parts[4] if len(parts) > 4 else f"mock_{role}_uid"
+        email = "-".join(parts[5:]) if len(parts) > 5 else f"{role}@example.com"
+        return {
+            "uid": uid,
+            "email": email,
+            "name": f"Mock {role.capitalize()}",
+            "picture": None,
+            "role": role,
+            "specialty": specialty,
+        }
+
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired authentication token.")
+
 
 def get_current_user(token_data: dict = Depends(verify_token), db: Session = Depends(get_db)) -> models.User:
     uid = token_data.get("uid")
@@ -115,12 +62,49 @@ def get_current_user(token_data: dict = Depends(verify_token), db: Session = Dep
     if not user:
         user = models.User(
             id=uid,
-            email=token_data.get("email", ""),
-            name=token_data.get("name", "Unknown User"),
-            role=token_data.get("role", "patient"),
+            email=token_data.get("email") or f"{uid}@digidoc.local",
+            name=token_data.get("name") or "DigiDoc User",
+            role=token_data.get("role") or "patient",
             profile_pic=token_data.get("picture"),
         )
         db.add(user)
         db.commit()
         db.refresh(user)
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated.")
     return user
+
+
+def require_role(required_role: str):
+    def _checker(current_user: models.User = Depends(get_current_user)) -> models.User:
+        if current_user.role != required_role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access restricted to {required_role} accounts.",
+            )
+        return current_user
+    return _checker
+
+
+def require_consent(consent_type: str):
+    def _checker(
+        current_user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> models.User:
+        consent = (
+            db.query(models.UserConsent)
+            .filter(
+                models.UserConsent.user_id == current_user.id,
+                models.UserConsent.consent_type == consent_type,
+                models.UserConsent.granted.is_(True),
+                models.UserConsent.revoked_at.is_(None),
+            )
+            .first()
+        )
+        if not consent:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Explicit user consent '{consent_type}' is required before processing this medical data.",
+            )
+        return current_user
+    return _checker

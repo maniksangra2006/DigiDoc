@@ -45,6 +45,9 @@ app.*.map.json
 
 # Python / backend related
 **/venv/
+**/.venv/
 **/__pycache__/
 *.pyc
+.pytest_cache/
 backend/digidoc.db
+backend/storage/

@@ -1,105 +1,91 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:digidoc/config.dart';
+import 'package:digidoc/functions/api_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Centralised Firebase email/password authentication service.
+/// Simple Email & Password Authentication Service (Firebase removed).
 class AuthService {
-  /// Signs the user in with email and password.
-  static Future<UserCredential> signIn(String email, String password) async {
-    return await FirebaseAuth.instance.signInWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
-  }
-
-  /// Signs up a new user with email, password, name, and role.
-  /// Also stores the profile details in Firestore.
-  static Future<UserCredential> signUp({
+  /// Registers a new user with email, password, name, and role on the FastAPI backend.
+  static Future<Map<String, dynamic>> signUp({
     required String email,
     required String password,
     required String name,
     required String role,
     String? specialty,
+    bool consentAccepted = true,
   }) async {
-    final UserCredential userCred =
-        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+    final res = await ApiService.registerEmail(
       email: email,
       password: password,
+      name: name,
+      role: role,
+      specialty: specialty,
+      consentAccepted: consentAccepted,
     );
 
-    final user = userCred.user;
-    if (user != null) {
-      // Update display name in Firebase Auth
-      await user.updateDisplayName(name);
-
-      try {
-        // Save user details in general userdata collection
-        final userMap = {
-          'email': email,
-          'name': name,
-          'role': role,
-          'uid': user.uid,
-          'created_at': FieldValue.serverTimestamp(),
-        };
-        if (specialty != null) {
-          userMap['specialty'] = specialty;
-        }
-
-        await FirebaseFirestore.instance
-            .collection('userdata')
-            .doc(user.uid)
-            .set(userMap, SetOptions(merge: true));
-
-        // If doctor, also store in role-specific collections
-        if (role == 'doctor' && specialty != null) {
-          final docMap = {
-            'email': email,
-            'name': name,
-            'specialty': specialty,
-            'role': 'doctor',
-            'uid': user.uid,
-          };
-
-          await FirebaseFirestore.instance
-              .collection('doctors')
-              .doc(user.uid)
-              .set(docMap, SetOptions(merge: true));
-
-          await FirebaseFirestore.instance
-              .collection(specialty)
-              .doc(user.uid)
-              .set(docMap, SetOptions(merge: true));
-        }
-      } catch (firestoreError) {
-        debugPrint('[AuthService] Firestore backup profile write failed (using backend SQL database instead): $firestoreError');
-      }
-    }
-
-    return userCred;
+    final token = res['access_token'] as String?;
+    final user = (res['user'] as Map<String, dynamic>?) ?? {};
+    await saveLocalSession(
+      uid: user['id'] as String? ?? '${role}_${email.hashCode.abs()}',
+      email: user['email'] as String? ?? email,
+      name: user['name'] as String? ?? name,
+      role: user['role'] as String? ?? role,
+      specialty: user['specialty'] as String? ?? specialty,
+      token: token,
+    );
+    return res;
   }
 
-  /// Persists local session details to SharedPreferences.
+  /// Signs an existing user in using simple email + password authentication.
+  static Future<Map<String, dynamic>> signIn(
+    String email,
+    String password, {
+    String? role,
+  }) async {
+    final res = await ApiService.loginEmail(
+      email: email,
+      password: password,
+      role: role,
+    );
+
+    final token = res['access_token'] as String?;
+    final user = (res['user'] as Map<String, dynamic>?) ?? {};
+    await saveLocalSession(
+      uid: user['id'] as String? ?? 'user_${email.hashCode.abs()}',
+      email: user['email'] as String? ?? email,
+      name: user['name'] as String? ?? email.split('@').first,
+      role: user['role'] as String? ?? role ?? 'patient',
+      specialty: user['specialty'] as String?,
+      token: token,
+    );
+    return res;
+  }
+
+  /// Persists local JWT & session details to SharedPreferences.
   static Future<void> saveLocalSession({
     required String uid,
     required String email,
     required String name,
     required String role,
     String? specialty,
+    String? token,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('session_uid', uid);
     await prefs.setString('session_email', email);
     await prefs.setString('session_name', name);
     await prefs.setString('session_role', role);
-    if (specialty != null) {
+    if (token != null && token.isNotEmpty) {
+      await prefs.setString('session_token', token);
+    } else {
+      await prefs.remove('session_token');
+    }
+    if (specialty != null && specialty.isNotEmpty) {
       await prefs.setString('session_specialty', specialty);
     } else {
       await prefs.remove('session_specialty');
     }
 
-    // Assign to in-memory AppConfig too
+    AppConfig.authToken = token;
     AppConfig.mockUid = uid;
     AppConfig.mockEmail = email;
     AppConfig.mockName = name;
@@ -115,8 +101,10 @@ class AuthService {
     final name = prefs.getString('session_name');
     final role = prefs.getString('session_role');
     final specialty = prefs.getString('session_specialty');
+    final token = prefs.getString('session_token');
 
     if (uid != null && email != null && name != null && role != null) {
+      AppConfig.authToken = token;
       AppConfig.mockUid = uid;
       AppConfig.mockEmail = email;
       AppConfig.mockName = name;
@@ -135,7 +123,9 @@ class AuthService {
     await prefs.remove('session_name');
     await prefs.remove('session_role');
     await prefs.remove('session_specialty');
+    await prefs.remove('session_token');
 
+    AppConfig.authToken = null;
     AppConfig.mockUid = null;
     AppConfig.mockEmail = null;
     AppConfig.mockName = null;
@@ -143,9 +133,7 @@ class AuthService {
     AppConfig.mockSpecialty = null;
   }
 
-  /// Signs the current user out.
   static Future<void> signOut() async {
-    await FirebaseAuth.instance.signOut();
     await clearSession();
   }
 }

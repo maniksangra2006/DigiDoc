@@ -1,17 +1,30 @@
+import 'package:digidoc/pages/doctorlistpage.dart';
+import 'package:digidoc/pages/informationpage.dart';
+import 'package:digidoc/theme/app_theme.dart';
+import 'package:digidoc/widgets/glass_components.dart';
 import 'package:flutter/material.dart';
 import 'package:geoflutterfire_plus/geoflutterfire_plus.dart';
-import 'package:digidoc/pages/doctorlistpage.dart';
 
 class PredictedPage extends StatefulWidget {
   final String disease;
   final GeoFirePoint userLocation;
   final List<dynamic>? predictions;
+  final Map<String, dynamic>? confidenceEvaluation;
+  final List<dynamic>? shapExplanation;
+  final List<dynamic>? followUpQuestions;
+  final String? uncertaintyMessage;
+  final String? safetyNotice;
 
   const PredictedPage({
     super.key,
     required this.disease,
     required this.userLocation,
     this.predictions,
+    this.confidenceEvaluation,
+    this.shapExplanation,
+    this.followUpQuestions,
+    this.uncertaintyMessage,
+    this.safetyNotice,
   });
 
   @override
@@ -19,294 +32,312 @@ class PredictedPage extends StatefulWidget {
 }
 
 class _PredictedPageState extends State<PredictedPage> {
-  static const Color primaryTeal = Color(0xFF00BFA5);
-  static const Color darkTeal    = Color(0xFF00897B);
-  static const Color lightTeal   = Color(0xFFE0F2F1);
-  static const Color textDark    = Color(0xFF1A1A2E);
-
-  final Map<int, bool> _expandedState = {};
+  final Map<int, bool> _expandedState = {0: true};
 
   @override
   Widget build(BuildContext context) {
-    // Generate default/fallback predictions list if backend did not provide it
-    final List<dynamic> preds = widget.predictions ?? [
-      {
-        "disease": widget.disease,
-        "confidence": 0.85,
-        "description": "Click Find Doctors below to match with nearby clinics.",
-        "precautions": ["Rest well", "Drink warm fluids"],
-        "doctor_specialty": "General Physician"
-      }
-    ];
+    final List<dynamic> preds = widget.predictions ??
+        [
+          {
+            'disease': widget.disease,
+            'confidence': 0.85,
+            'description': 'Consult a specialist to review these symptom patterns clinically.',
+            'precautions': ['Rest well', 'Stay hydrated'],
+            'doctor_specialty': 'General Physician',
+          }
+        ];
+
+    final shapList = widget.shapExplanation ?? [];
+    final followUps = widget.followUpQuestions ?? [];
+    final confEval = widget.confidenceEvaluation;
 
     return Scaffold(
-      backgroundColor: lightTeal,
-      appBar: AppBar(
-        backgroundColor: primaryTeal,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Predicted Diseases',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Possible Diagnoses',
-              style: TextStyle(color: textDark, fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Based on your symptoms, we found these matches:',
-              style: TextStyle(color: Colors.grey[600], fontSize: 13),
-            ),
-            const SizedBox(height: 20),
-
-            // Predicted cards list
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: preds.length,
-              itemBuilder: (context, index) {
-                final item = preds[index];
-                final String name = item['disease'] ?? 'Unknown';
-                final double confidence = (item['confidence'] as num?)?.toDouble() ?? 0.0;
-                final String desc = item['description'] ?? 'No description available.';
-                final List<dynamic> precautions = item['precautions'] ?? [];
-                final String specialty = item['doctor_specialty'] ?? 'General Physician';
-                final isExpanded = _expandedState[index] ?? false;
-
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  elevation: 2,
-                  child: Column(
-                    children: [
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        leading: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: lightTeal,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.science_outlined, color: primaryTeal),
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  GlassBackButton(),
+                  SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Symptom Analysis',
+                          style: TextStyle(color: AppColors.ink, fontSize: 21, fontWeight: FontWeight.w800),
                         ),
-                        title: Text(
-                          name,
-                          style: const TextStyle(
-                              color: textDark, fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(4),
-                                    child: LinearProgressIndicator(
-                                      value: confidence,
-                                      backgroundColor: Colors.grey[200],
-                                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.green),
-                                      minHeight: 8,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Text(
-                                  '${(confidence * 100).toStringAsFixed(0)}%',
-                                  style: const TextStyle(
-                                      color: Colors.green,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        trailing: IconButton(
-                          icon: Icon(
-                            isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                            color: Colors.grey,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _expandedState[index] = !isExpanded;
-                            });
-                          },
-                        ),
-                      ),
-                      
-                      // Read More Expandable Section
-                      if (isExpanded) ...[
-                        const Divider(height: 1),
-                        Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Description
-                              Text(
-                                desc,
-                                style: TextStyle(color: Colors.grey[700], fontSize: 13, height: 1.4),
-                              ),
-                              const SizedBox(height: 16),
-                              
-                              // Precautions
-                              const Text(
-                                'Recommended Precautions:',
-                                style: TextStyle(
-                                    color: textDark, fontSize: 13, fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 8),
-                              ...precautions.map((pre) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 6.0),
-                                    child: Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Icon(Icons.check_circle_outline_rounded,
-                                            color: primaryTeal, size: 16),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            pre.toString(),
-                                            style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )),
-                              const SizedBox(height: 16),
-
-                              // Specialty Badge
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: lightTeal,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  'Specialty: $specialty',
-                                  style: const TextStyle(
-                                      color: darkTeal, fontSize: 12, fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-
-                              // Find Doctors for this disease
-                              SizedBox(
-                                width: double.infinity,
-                                child: ElevatedButton.icon(
-                                  icon: const Icon(Icons.search_rounded, size: 18),
-                                  label: Text('Find $specialty Doctors'),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: primaryTeal,
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                  onPressed: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => DoctorListPage(
-                                          specialty: specialty,
-                                          userLocation: widget.userLocation,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
+                        Text(
+                          'Model calibration & SHAP explanations',
+                          style: TextStyle(color: AppColors.inkMuted, fontSize: 12),
                         ),
                       ],
-                    ],
-                  ),
-                );
-              },
-            ),
-            
-            const SizedBox(height: 20),
-            
-            // Medical Disclaimer
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.red[50],
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.red[100]!),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline_rounded, color: Colors.red[400]),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Disclaimer: This is not a professional diagnosis. Please consult a doctor for a clinical evaluation.',
-                      style: TextStyle(color: Colors.red[900], fontSize: 12, height: 1.3),
                     ),
                   ),
                 ],
               ),
-            ),
-            
-            const SizedBox(height: 30),
+              const SizedBox(height: 18),
 
-            // Bottom Buttons
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: darkTeal,
-                      side: const BorderSide(color: darkTeal),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: const Text('Search Again', style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      final topSpecialty = preds[0]['doctor_specialty'] ?? 'General Physician';
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => DoctorListPage(
-                            specialty: topSpecialty,
-                            userLocation: widget.userLocation,
-                          ),
+              // Calibration & Uncertainty Card
+              if (confEval != null || widget.uncertaintyMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: AuroraMeshCard(
+                    gradient: AppGradients.lavenderAura,
+                    padding: const EdgeInsets.all(16),
+                    borderRadius: 24,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Calibration & Confidence',
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink),
+                            ),
+                            if (confEval != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Tier: ${confEval['calibration_tier'].toString().toUpperCase()}',
+                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.violetPrimary),
+                                ),
+                              ),
+                          ],
                         ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryTeal,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                        const SizedBox(height: 6),
+                        Text(
+                          widget.uncertaintyMessage ?? confEval?['calibration_note']?.toString() ?? '',
+                          style: const TextStyle(fontSize: 12, color: AppColors.inkSecondary, height: 1.4),
+                        ),
+                      ],
                     ),
-                    child: const Text('Find Doctors Near Me', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
+
+              // SHAP Feature Contributions Card
+              if (shapList.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: AuroraMeshCard(
+                    gradient: AppGradients.iceBlueAura,
+                    padding: const EdgeInsets.all(18),
+                    borderRadius: 24,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'SHAP Feature Contributions',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'How each symptom influenced the Logistic Regression score:',
+                          style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+                        ),
+                        const SizedBox(height: 12),
+                        ...shapList.take(5).map((item) {
+                          final val = (item['shap_value'] as num?)?.toDouble() ?? 0.0;
+                          final supports = val >= 0;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  supports ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                                  size: 16,
+                                  color: supports ? AppColors.electricBlueDeep : AppColors.inkMuted,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    item['display_name']?.toString() ?? '',
+                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                Text(
+                                  '${val >= 0 ? '+' : ''}${val.toStringAsFixed(2)}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: supports ? AppColors.electricBlueDeep : AppColors.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // Candidate Condition Cards
+              ...List.generate(preds.length, (index) {
+                final item = preds[index];
+                final String name = item['disease'] ?? 'Unknown';
+                final double confidence = (item['confidence'] as num?)?.toDouble() ?? 0.0;
+                final String desc = item['description'] ?? '';
+                final List<dynamic> precautions = item['precautions'] ?? [];
+                final String specialty = item['doctor_specialty'] ?? 'General Physician';
+                final isExpanded = _expandedState[index] ?? false;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: AuroraMeshCard(
+                    gradient: index == 0
+                        ? AppGradients.nextAppointmentViolet
+                        : (index % 2 == 1 ? AppGradients.blushRoseAura : AppGradients.iceBlueAura),
+                    padding: const EdgeInsets.all(18),
+                    borderRadius: 26,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    style: TextStyle(
+                                      color: index == 0 ? Colors.white : AppColors.ink,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Statistical Match: ${(confidence * 100).toStringAsFixed(0)}%',
+                                    style: TextStyle(
+                                      color: index == 0 ? Colors.white.withValues(alpha: 0.9) : AppColors.inkSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: Icon(
+                                isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                                color: index == 0 ? Colors.white : AppColors.ink,
+                              ),
+                              onPressed: () => setState(() => _expandedState[index] = !isExpanded),
+                            ),
+                          ],
+                        ),
+                        if (isExpanded) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            desc,
+                            style: TextStyle(
+                              color: index == 0 ? Colors.white.withValues(alpha: 0.94) : AppColors.inkSecondary,
+                              fontSize: 12.5,
+                              height: 1.4,
+                            ),
+                          ),
+                          if (precautions.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            ...precautions.map(
+                              (pre) => Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  '• $pre',
+                                  style: TextStyle(
+                                    color: index == 0 ? Colors.white.withValues(alpha: 0.9) : AppColors.inkSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FrostedGlassPill(
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => DoctorListPage(
+                                        specialty: specialty.split('/').first.trim(),
+                                        userLocation: widget.userLocation,
+                                      ),
+                                    ),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                                  child: Center(
+                                    child: Text(
+                                      'Find ${specialty.split('/').first.trim()}',
+                                      style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700, fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FrostedGlassPill(
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => InformationPage(disease: name)),
+                                ),
+                                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                                child: const Text(
+                                  'Wiki Info',
+                                  style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700, fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }),
+
+              if (followUps.isNotEmpty) ...[
+                AuroraMeshCard(
+                  padding: const EdgeInsets.all(16),
+                  borderRadius: 22,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Helpful Context to Share with Your Doctor',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      const SizedBox(height: 6),
+                      ...followUps.map((q) => Text('• $q', style: const TextStyle(fontSize: 12, color: AppColors.inkSecondary))),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
               ],
-            ),
-          ],
+
+              // Safety Notice
+              AuroraMeshCard(
+                gradient: AppGradients.blushRoseAura,
+                padding: const EdgeInsets.all(16),
+                borderRadius: 22,
+                child: Text(
+                  widget.safetyNotice ??
+                      'Disclaimer: This is not a medical diagnosis. Please consult a qualified doctor for clinical evaluation.',
+                  style: const TextStyle(color: AppColors.ink, fontSize: 12, height: 1.4),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
